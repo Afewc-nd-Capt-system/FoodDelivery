@@ -36,7 +36,11 @@ global.fetch = async (input, init) => {
     } catch (error) {
       lastError = error;
       const text = `${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`;
-      if (!/(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text)) throw error;
+      const method = String(init?.method || (input && input.method) || 'GET').toUpperCase();
+      const connectFailure = /(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text);
+      const safeIdempotent = ['GET', 'HEAD'].includes(method)
+        && /(ECONNRESET|ENETUNREACH|EHOSTUNREACH|UND_ERR_SOCKET)/.test(text);
+      if (!connectFailure && !safeIdempotent) throw error;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
   }

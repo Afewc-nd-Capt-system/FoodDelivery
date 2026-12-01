@@ -19,7 +19,11 @@ global.fetch = async (input, init) => {
     } catch (error) {
       lastError = error;
       const text = `${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`;
-      if (!/(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text)) throw error;
+      const method = String(init?.method || (input && input.method) || 'GET').toUpperCase();
+      const connectFailure = /(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text);
+      const safeIdempotent = ['GET', 'HEAD'].includes(method)
+        && /(ECONNRESET|ENETUNREACH|EHOSTUNREACH|UND_ERR_SOCKET)/.test(text);
+      if (!connectFailure && !safeIdempotent) throw error;
       if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
   }
@@ -325,13 +329,30 @@ async function runScenario() {
   log(`Allowed origin under test: ${ORIGIN}`);
 
   await requestStep('health', async () => {
-    const response = await fetch(`${BASE_URL}/health`, {
-      headers: { Origin: ORIGIN },
-    });
-    const text = await response.text();
+    // Render may spin the instance down during the wait between suites; a cold
+    // start reports migrationsPending until boot migrations finish. Wait for a
+    // ready instance instead of failing on the first cold-start response.
+    const deadline = Date.now() + 180_000;
+    let response = null;
+    let text = '';
     let body = null;
-    try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-    assert(response.status === 200, `health returned ${response.status}: ${text}`);
+    while (Date.now() < deadline) {
+      try {
+        response = await fetch(`${BASE_URL}/health`, {
+          headers: { Origin: ORIGIN },
+        });
+        text = await response.text();
+        try { body = text ? JSON.parse(text) : null; } catch { body = null; }
+        if (response.status === 200 && body && body.migrationsPending === 0) break;
+      } catch (error) {
+        response = null;
+        text = error.message;
+        body = null;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+    assert(response && response.status === 200,
+      `health returned ${response ? response.status : 'no response'}: ${text}`);
     documentStorageMode = body?.documentStorage || 'unknown';
     healthEnv = body?.env || '';
     emailProvider = body?.emailProvider || 'unknown';
@@ -1968,10 +1989,14 @@ async function main() {
 }
 
 main().then(() => {
-  process.exit(0);
+  process.exitCode = 0;
 }).catch((error) => {
   const failures = results.filter((result) => !result.passed);
   log(`\nE2E FAIL — ${results.length - failures.length}/${results.length} checks`);
   console.error(error.message);
-  process.exit(1);
+  process.exitCode = 1;
+}).finally(() => {
+  // Let in-flight sockets drain; calling process.exit() while libuv is closing
+  // handles asserts on Windows. Hard-stop only if something keeps us alive.
+  setTimeout(() => process.exit(process.exitCode || 0), 3000).unref();
 });

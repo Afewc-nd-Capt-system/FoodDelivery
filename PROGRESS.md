@@ -7,11 +7,10 @@ work; `work/paystack-completion` is untouched.
 ## Status
 
 - Branch: `main`
-- Last verified production smoke: `929c12a` → **94/95** (failed-refresh pair
-  green). `a4f8dcc` reached 86/91 only because the client network flapped
-  mid-run (`ERR_NETWORK_CHANGED`/`ERR_NAME_NOT_RESOLVED`), which broke the
-  re-login and left `/orders` signed out.
-- Gate state: harness now retries transport failures only; redeploy and rerun.
+- Latest production smoke: `3587fee` → **95/95** (all green).
+- Gate state: e2e failed only at its first check — the Render free instance had
+  spun down during the 20-minute wait, so the cold start reported
+  `migrationsPending=5`. The e2e now waits for a warm instance before judging.
 
 ## Fixes in this gate
 
@@ -43,10 +42,16 @@ work; `work/paystack-completion` is untouched.
 6. **Transport resilience (harness).** The client network drops periodically
    (`ERR_NETWORK_CHANGED`, `ERR_NAME_NOT_RESOLVED`, connect timeouts). The smoke
    retries failed document navigations and DNS/connect failures 3 times; e2e
-   retries DNS/connect failures. No assertion or timeout was relaxed. The
-   "cart survives a failed refresh and login" check now also requires a valid
-   session token: matching localStorage alone could pass when the re-login
-   itself had failed.
+   retries DNS/connect failures (plus resets for idempotent requests). No
+   assertion or timeout was relaxed. The "cart survives a failed refresh and
+   login" check now also requires a valid session token: matching localStorage
+   alone could pass when the re-login itself had failed.
+7. **E2E readiness (harness).** The Render free instance spins down during the
+   20-minute gap; the first `/health` can be a cold start with
+   `migrationsPending=5`. The health step now polls for up to 3 minutes for a
+   ready instance (pending=0) before asserting the rest. The runner also stops
+   calling `process.exit()` while libuv is closing handles, which asserted on
+   Windows and masked the result.
 
 ## Earlier production runs
 
@@ -60,6 +65,9 @@ work; `work/paystack-completion` is untouched.
 - `a4f8dcc`: 86/91 — orders assertion fixed, failed-refresh pair green again;
   a mid-run network change broke the re-login and cascaded into the cart and
   orders checks.
+- `3587fee`: **95/95** smoke (all green). E2E then failed its first check only:
+  cold-start `migrationsPending=5` after Render spun down during the 20-minute
+  wait; the process then asserted in libuv on exit.
 
 ## Next
 
