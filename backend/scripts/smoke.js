@@ -777,17 +777,19 @@ async function measureHeroBackground(page, browser) {
     try {
       const res = await gotoPage(sessions.customer.page, BASE + '/orders');
       // The orders list is client-fetched; give a cold Render API room to
-      // answer before judging the page.
+      // answer before judging the page. A live order card shows its total and
+      // Reorder/Receipt actions; it does not print a literal "Order #".
       await sessions.customer.page
         .waitForFunction(
-          () => /No orders yet|Order #/.test(document.body.innerText) || /failed to fetch/i.test(document.body.innerText),
+          () => /No orders yet|Reorder|Receipt/.test(document.body.innerText) || /failed to fetch/i.test(document.body.innerText),
           { timeout: 45000 }
         )
         .catch(() => {});
       const text = await bodyText(sessions.customer.page);
       const mockVisible = /Spice Garden|Burger Barn|Dragon Palace/.test(text);
+      const liveOrder = /Reorder/.test(text) && /₦/.test(text);
       const ok = res && res.status() === 200 && !mockVisible
-        && (/No orders yet/.test(text) || /Order #/.test(text));
+        && (/No orders yet/.test(text) || liveOrder);
       check('customer orders page is live data', ok, `chars=${text.length}`);
     } catch (error) {
       check('customer orders page is live data', false, error.message);

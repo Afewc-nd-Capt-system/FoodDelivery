@@ -7,8 +7,10 @@ work; `work/paystack-completion` is untouched.
 ## Status
 
 - Branch: `main`
-- Last verified production smoke: `8b17021` → **92/95**
-- Gate state: fixing the repeated failures below, then redeploy and rerun.
+- Last verified production smoke: `929c12a` → **94/95**
+- Gate state: failed-refresh pair is green; fixing the orders-page assertion
+  (it expected the literal "Order #", which the app never renders), then
+  redeploy and rerun.
 
 ## Fixes in this gate
 
@@ -29,7 +31,10 @@ work; `work/paystack-completion` is untouched.
    ignores a 401 when a newer session (version bump or different stored token)
    appeared while the request was in flight. The smoke also clears the
    deliberately tampered tokens and signs in again only when it is not already
-   signed in; the orders check waits for "No orders yet" / "Order #".
+   signed in. The assertion now waits for a real live-order marker
+   (`Reorder`/`Receipt` + `₦`) or "No orders yet": the page never prints the
+   literal "Order #", so the old pattern failed once the demo customer had
+   orders.
 4. **Version check (harness).** `/version.json` fetch retries 3 times with a
    short delay before failing.
 5. **Auth redirect (app).** `redirectToLogin` fires once per document and uses
@@ -40,6 +45,10 @@ work; `work/paystack-completion` is untouched.
 - `3669bd1`: 92/95 — failed-refresh pair + orders page.
 - `b1a345d`: 88/89 — Paystack button missing on a slow load (address/quote race).
 - `8b17021`: 92/95 — failed-refresh pair + orders page (same root causes above).
+- `929c12a`: 94/95 — failed-refresh pair fixed; only the orders assertion
+  failed (`chars=1755`, live cards rendered). Two earlier attempts on this
+  commit were lost to local network outages (`ERR_NAME_NOT_RESOLVED` /
+  `ERR_NETWORK_CHANGED`), not app errors.
 
 ## Next
 
