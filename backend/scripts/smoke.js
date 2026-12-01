@@ -609,8 +609,10 @@ async function measureHeroBackground(page, browser) {
 
       // Payment now requires a real, same-city address. Fill the Lagos address
       // for the Lagos restaurant so the Paystack path is exercised.
-      if (await page.getByTestId('cart-address-street').count()) {
-        await page.getByTestId('cart-address-street').fill('12 Smoke Street');
+      const addressStreet = page.getByTestId('cart-address-street');
+      await addressStreet.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+      if (await addressStreet.count()) {
+        await addressStreet.fill('12 Smoke Street');
         await page.getByTestId('cart-address-city').fill('Lagos');
         await page.getByTestId('cart-address-state').selectOption('Lagos');
         await page.getByTestId('cart-address-phone').fill('+2348012345678');
@@ -618,6 +620,7 @@ async function measureHeroBackground(page, browser) {
       }
 
       const payButton = page.locator('button', { hasText: /Pay with Paystack/i }).first();
+      await payButton.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
       const payCount = await payButton.count();
       check('Paystack pay button present', payCount > 0, `count=${payCount}`);
       if (payCount > 0) {
