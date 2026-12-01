@@ -124,15 +124,23 @@ export function resolvePostAuthPath(user: any, next?: string | null): string {
   return dashboardPathForRole(user?.role)
 }
 
+let redirectingToLogin = false
+
 export function redirectToLogin(next?: string) {
   if (typeof window === 'undefined') return
+  // A 401 storm (quote + order + payment) must produce one navigation; a
+  // second assignment aborts the first request and can leave the app on the
+  // cart page.
+  if (redirectingToLogin) return
+  redirectingToLogin = true
   const role = localStorage.getItem('userRole')
   clearAuthSession()
   if (!window.location.pathname.endsWith('/login')) {
     const loginPath = loginPathForRole(role)
     const safeNext = sanitizeNextPath(next)
     const canReturn = loginPath === '/login'
-    window.location.href = safeNext && canReturn ? `${loginPath}?next=${encodeURIComponent(safeNext)}` : loginPath
+    const target = safeNext && canReturn ? `${loginPath}?next=${encodeURIComponent(safeNext)}` : loginPath
+    window.location.replace(target)
   }
 }
 

@@ -680,6 +680,11 @@ async function measureHeroBackground(page, browser) {
         } else {
           check('cart survives a failed refresh and login', false, 'login redirect missing');
         }
+
+        // The failed-refresh check intentionally destroyed the access token.
+        // Restore the demo session so the following dashboard/orders checks
+        // exercise a real signed-in customer, not a signed-out page.
+        await login(page, '/login', process.env.E2E_CUSTOMER_EMAIL, process.env.E2E_CUSTOMER_PASSWORD);
       }
     } catch (error) {
       check('cart -> Paystack', false, error.message);
