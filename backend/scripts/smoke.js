@@ -371,8 +371,21 @@ async function measureHeroBackground(page, browser) {
   {
     const { context, page } = await newPage(browser);
     try {
-      const versionRes = await fetch(`${BASE}/version.json`, { signal: AbortSignal.timeout(20000) });
-      const version = await versionRes.json().catch(() => ({}));
+      let version = {};
+      let versionError = null;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          const res = await fetch(`${BASE}/version.json`, { signal: AbortSignal.timeout(20000) });
+          if (!res.ok) throw new Error(`status ${res.status}`);
+          version = await res.json();
+          versionError = null;
+          break;
+        } catch (error) {
+          versionError = error;
+          if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      }
+      if (versionError) throw versionError;
       await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
       const meta = await page.locator('meta[name="build-commit"]').getAttribute('content').catch(() => null);
       check(
@@ -638,19 +651,23 @@ async function measureHeroBackground(page, browser) {
           await page.getByTestId('cart-address-phone').fill('+2348012345678');
           await page.waitForTimeout(300);
         }
+        const payAgain = page.locator('button', { hasText: /Pay with Paystack/i }).first();
+        await payAgain.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+        const cartBefore = await page.evaluate(() => localStorage.getItem('vibechops_cart_v1'));
         await page.evaluate(() => {
           localStorage.removeItem('refreshToken');
           const token = localStorage.getItem('token');
           if (token) localStorage.setItem('token', `${token.slice(0, -6)}abcdef`);
         });
-        const cartBefore = await page.evaluate(() => localStorage.getItem('vibechops_cart_v1'));
-        const payAgain = page.locator('button', { hasText: /Pay with Paystack/i }).first();
         if (await payAgain.count()) {
-          await payAgain.click();
-          await page.waitForURL(/\/login/i, { timeout: 40000 }).catch(() => {});
+          await payAgain.click({ timeout: 15000 }).catch(() => {});
+          await page.waitForURL(
+            (url) => url.pathname === '/login' && url.searchParams.get('next') === '/cart',
+            { timeout: 40000 }
+          ).catch(() => {});
         }
         check('failed refresh returns to /login with the cart',
-          /\/login/i.test(page.url()) && /next=.*cart|cart/i.test(decodeURIComponent(page.url())),
+          page.url().includes('/login') && decodeURIComponent(page.url()).includes('next=/cart'),
           page.url().replace(/\?.*/, '?next=…'));
         if (page.url().includes('/login')) {
           await page.fill('input[type=email]', process.env.E2E_CUSTOMER_EMAIL || '');
@@ -729,14 +746,14 @@ async function measureHeroBackground(page, browser) {
       // answer before judging the page.
       await sessions.customer.page
         .waitForFunction(
-          () => /No orders yet|Order #|₦/.test(document.body.innerText) || /failed to fetch/i.test(document.body.innerText),
-          { timeout: 25000 }
+          () => /No orders yet|Order #/.test(document.body.innerText) || /failed to fetch/i.test(document.body.innerText),
+          { timeout: 45000 }
         )
         .catch(() => {});
       const text = await bodyText(sessions.customer.page);
       const mockVisible = /Spice Garden|Burger Barn|Dragon Palace/.test(text);
       const ok = res && res.status() === 200 && !mockVisible
-        && (/No orders yet/.test(text) || /₦/.test(text));
+        && (/No orders yet/.test(text) || /Order #/.test(text));
       check('customer orders page is live data', ok, `chars=${text.length}`);
     } catch (error) {
       check('customer orders page is live data', false, error.message);
