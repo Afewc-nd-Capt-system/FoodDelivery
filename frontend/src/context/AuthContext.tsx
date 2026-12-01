@@ -147,18 +147,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (validating.current) return true
     validating.current = true
     const startVersion = versionRef.current
+    // A profile request that started before a newer sign-in must not sign the
+    // new session out when its stale 401 lands. Only expire when no newer
+    // session (version bump or another stored token) has appeared meanwhile.
+    const superseded = (token: string) => {
+      if (versionRef.current !== startVersion) return true
+      const current = readStoredAuth().token
+      return Boolean(current) && current !== token
+    }
     try {
-      let res = await fetchProfile(stored.token)
+      let activeToken = stored.token
+      let res = await fetchProfile(activeToken)
       if (res.status === 401) {
         const refreshed = await refreshAccessToken()
         if (!refreshed) {
-          expireSession()
+          if (!superseded(activeToken)) expireSession()
           return false
         }
-        res = await fetchProfile(refreshed)
+        activeToken = refreshed
+        res = await fetchProfile(activeToken)
       }
       if (res.status === 401) {
-        expireSession()
+        if (!superseded(activeToken)) expireSession()
         return false
       }
       if (res.ok) {

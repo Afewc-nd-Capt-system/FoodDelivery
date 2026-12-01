@@ -642,20 +642,35 @@ async function measureHeroBackground(page, browser) {
           authorizationUrl ? 'refresh + retry succeeded' : 'no authorizationUrl after refresh');
         check('cart redirects to Paystack', /paystack/i.test(page.url()) || !!authorizationUrl, page.url());
 
+        // The app only assigns window.location.href once initialize resolves, so
+        // the handoff can still be in flight here. Let it start (our route aborts
+        // it) before navigating back, otherwise it can supersede the next
+        // navigation and leave the browser on the cart page.
+        await page.waitForRequest((request) => /checkout\.paystack\.com/.test(request.url()), { timeout: 10000 }).catch(() => {});
+        await page.waitForTimeout(500);
+
         // Failed refresh: keep the cart, show the session message and return to
         // checkout after signing in again. Return to the app first; the Paystack
         // redirect leaves the browser on their origin.
         await page.goto(BASE + '/cart', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
-        await page.waitForTimeout(800);
-        if (await page.getByTestId('cart-address-street').count()) {
-          await page.getByTestId('cart-address-street').fill('12 Smoke Street');
+        // A cold load needs the address form before the priced Pay button can
+        // exist at all: cart-pay only renders when the address is complete and
+        // the quote has loaded. Wait for the form instead of sampling once.
+        const addressAgain = page.getByTestId('cart-address-street');
+        await addressAgain.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+        if (await addressAgain.count()) {
+          await addressAgain.fill('12 Smoke Street');
           await page.getByTestId('cart-address-city').fill('Lagos');
           await page.getByTestId('cart-address-state').selectOption('Lagos');
           await page.getByTestId('cart-address-phone').fill('+2348012345678');
           await page.waitForTimeout(300);
         }
-        const payAgain = page.locator('button', { hasText: /Pay with Paystack/i }).first();
+        const payAgain = page.getByTestId('cart-pay');
         await payAgain.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+        await page.waitForFunction(() => {
+          const button = document.querySelector('[data-testid="cart-pay"]');
+          return Boolean(button) && !button.disabled;
+        }, { timeout: 30000 }).catch(() => {});
         const cartBefore = await page.evaluate(() => localStorage.getItem('vibechops_cart_v1'));
         await page.evaluate(() => {
           localStorage.removeItem('refreshToken');
@@ -687,7 +702,18 @@ async function measureHeroBackground(page, browser) {
         // The failed-refresh check intentionally destroyed the access token.
         // Restore the demo session so the following dashboard/orders checks
         // exercise a real signed-in customer, not a signed-out page.
-        await login(page, '/login', process.env.E2E_CUSTOMER_EMAIL, process.env.E2E_CUSTOMER_PASSWORD);
+        const stillSignedIn = await page
+          .evaluate(() => Boolean(localStorage.getItem('token') && localStorage.getItem('user')))
+          .catch(() => false);
+        if (!stillSignedIn) {
+          await page.evaluate(() => {
+            localStorage.removeItem('token');
+            localStorage.removeItem('refreshToken');
+            localStorage.removeItem('user');
+            localStorage.removeItem('userRole');
+          }).catch(() => {});
+          await login(page, '/login', process.env.E2E_CUSTOMER_EMAIL, process.env.E2E_CUSTOMER_PASSWORD);
+        }
       }
     } catch (error) {
       check('cart -> Paystack', false, error.message);
