@@ -7,10 +7,11 @@ work; `work/paystack-completion` is untouched.
 ## Status
 
 - Branch: `main`
-- Last verified production smoke: `929c12a` → **94/95**
-- Gate state: failed-refresh pair is green; fixing the orders-page assertion
-  (it expected the literal "Order #", which the app never renders), then
-  redeploy and rerun.
+- Last verified production smoke: `929c12a` → **94/95** (failed-refresh pair
+  green). `a4f8dcc` reached 86/91 only because the client network flapped
+  mid-run (`ERR_NETWORK_CHANGED`/`ERR_NAME_NOT_RESOLVED`), which broke the
+  re-login and left `/orders` signed out.
+- Gate state: harness now retries transport failures only; redeploy and rerun.
 
 ## Fixes in this gate
 
@@ -39,6 +40,13 @@ work; `work/paystack-completion` is untouched.
    short delay before failing.
 5. **Auth redirect (app).** `redirectToLogin` fires once per document and uses
    `location.replace` so a second 401 cannot abort the login navigation.
+6. **Transport resilience (harness).** The client network drops periodically
+   (`ERR_NETWORK_CHANGED`, `ERR_NAME_NOT_RESOLVED`, connect timeouts). The smoke
+   retries failed document navigations and DNS/connect failures 3 times; e2e
+   retries DNS/connect failures. No assertion or timeout was relaxed. The
+   "cart survives a failed refresh and login" check now also requires a valid
+   session token: matching localStorage alone could pass when the re-login
+   itself had failed.
 
 ## Earlier production runs
 
@@ -49,6 +57,9 @@ work; `work/paystack-completion` is untouched.
   failed (`chars=1755`, live cards rendered). Two earlier attempts on this
   commit were lost to local network outages (`ERR_NAME_NOT_RESOLVED` /
   `ERR_NETWORK_CHANGED`), not app errors.
+- `a4f8dcc`: 86/91 — orders assertion fixed, failed-refresh pair green again;
+  a mid-run network change broke the re-login and cascaded into the cart and
+  orders checks.
 
 ## Next
 

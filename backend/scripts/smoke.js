@@ -25,6 +25,24 @@ const { authenticator } = require('otplib');
 
 dotenv.config({ path: path.join(__dirname, '..', '.env.e2e') });
 
+// Retry API calls only when the connection could not be established (DNS or
+// connect failures). Assertions and real server responses are never retried.
+const nativeFetch = global.fetch;
+global.fetch = async (input, init) => {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await nativeFetch(input, init);
+    } catch (error) {
+      lastError = error;
+      const text = `${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`;
+      if (!/(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text)) throw error;
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+    }
+  }
+  throw lastError;
+};
+
 const BASE = (process.env.BASE_URL || process.env.SMOKE_BASE || 'https://vibechops.com').replace(/\/+$/, '');
 const API_V2 = (
   process.env.SMOKE_API_URL
@@ -67,6 +85,22 @@ async function newPage(browser, viewport = { width: 1440, height: 900 }) {
       : {},
   });
   const page = await context.newPage();
+  // Production assertions are unchanged. Only failed document navigations are
+  // retried, and only for transport errors (DNS/connect/interface changes).
+  const nativeGoto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    let lastError;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        return await nativeGoto(url, options);
+      } catch (error) {
+        lastError = error;
+        if (!/net::ERR_(NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|NETWORK_CHANGED|CONNECTION_(RESET|REFUSED|TIMED_OUT|CLOSED|ABORTED))/.test(String(error?.message || ''))) throw error;
+        if (attempt < 3) await page.waitForTimeout(2000 * attempt);
+      }
+    }
+    throw lastError;
+  };
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
@@ -688,13 +722,14 @@ async function measureHeroBackground(page, browser) {
           page.url().includes('/login') && decodeURIComponent(page.url()).includes('next=/cart'),
           page.url().replace(/\?.*/, '?next=…'));
         if (page.url().includes('/login')) {
-          await page.fill('input[type=email]', process.env.E2E_CUSTOMER_EMAIL || '');
-          await page.fill('input[type=password]', process.env.E2E_CUSTOMER_PASSWORD || '');
-          await page.locator('button', { hasText: /Sign In/i }).first().click();
-          await page.waitForURL(/\/cart/i, { timeout: 60000 }).catch(() => {});
+          // Use the retrying login helper and require a real session token;
+          // matching localStorage alone would pass even when login failed.
+          const state = await login(page, '/login', process.env.E2E_CUSTOMER_EMAIL, process.env.E2E_CUSTOMER_PASSWORD);
           const cartAfter = await page.evaluate(() => localStorage.getItem('vibechops_cart_v1'));
-          check('cart survives a failed refresh and login', Boolean(cartBefore) && cartAfter === cartBefore,
-            cartAfter ? 'cart restored' : 'cart missing');
+          const signedIn = Boolean(state && state.token);
+          check('cart survives a failed refresh and login',
+            Boolean(cartBefore) && cartAfter === cartBefore && signedIn,
+            cartAfter ? (signedIn ? 'cart restored' : 'login failed') : 'cart missing');
         } else {
           check('cart survives a failed refresh and login', false, 'login redirect missing');
         }

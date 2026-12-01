@@ -8,6 +8,24 @@ require('dotenv').config({
   path: path.join(__dirname, '..', '.env.e2e'),
 });
 
+// Retry API calls only when the connection could not be established (DNS or
+// connect failures). Assertions and real server responses are never retried.
+const nativeFetch = global.fetch;
+global.fetch = async (input, init) => {
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      return await nativeFetch(input, init);
+    } catch (error) {
+      lastError = error;
+      const text = `${error?.message || ''} ${error?.cause?.code || ''} ${error?.cause?.message || ''}`;
+      if (!/(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|UND_ERR_CONNECT_TIMEOUT|ERR_NAME_NOT_RESOLVED)/.test(text)) throw error;
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+    }
+  }
+  throw lastError;
+};
+
 function normalizeE2eOrigin(value) {
   const raw = String(value || '').trim();
   if (!raw) {
