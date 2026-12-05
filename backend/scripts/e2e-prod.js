@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const { authenticator } = require('otplib');
 
@@ -61,6 +62,14 @@ const ORIGIN = normalizeE2eOrigin(
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const RIDER_PARTNER_ID = process.env.RIDER_PARTNER_ID || '6adafa60150af7e777101440';
 const RESTAURANT_NAME = process.env.E2E_RESTAURANT_NAME || 'Mama Cass Kitchen';
+
+// Mirror the service's grace window so a replay is tested after it closes.
+const tokenServiceSource = fs.readFileSync(
+  path.join(__dirname, '..', 'src', 'security', 'tokenService.js'),
+  'utf8'
+);
+const graceMatch = tokenServiceSource.match(/REFRESH_GRACE_SECONDS\s*=\s*(\d+)/);
+const REFRESH_GRACE_SECONDS = graceMatch ? Number(graceMatch[1]) : 30;
 
 function e2eAddress(street = '12 E2E Test Street', city = 'Lagos', state = 'Lagos') {
   return { street, area: 'Ikeja', city, state, phone: '+2348012345678' };
@@ -456,8 +465,20 @@ async function runScenario() {
       method: 'POST',
       body: { refreshToken: oldRefresh },
     });
-    assert(reused.status === 401, `reused refresh token returned ${reused.status}`);
-    assert(reused.body?.code === 'REFRESH_REUSE', `expected REFRESH_REUSE, got ${reused.body?.code}`);
+    // tokenService keeps a short grace window and returns the just-rotated
+    // pair for an immediate replay (two tabs racing one refresh). A replay
+    // after that window must still revoke the whole family.
+    assert(reused.status === 200 && reused.body?.refreshToken,
+      `immediate replay returned ${reused.status}: ${reused.text}`);
+
+    await new Promise((resolve) => setTimeout(resolve, (REFRESH_GRACE_SECONDS + 2) * 1000));
+
+    const replayed = await api('/auth/refresh', {
+      method: 'POST',
+      body: { refreshToken: oldRefresh },
+    });
+    assert(replayed.status === 401, `reused refresh token returned ${replayed.status}`);
+    assert(replayed.body?.code === 'REFRESH_REUSE', `expected REFRESH_REUSE, got ${replayed.body?.code}`);
 
     tokens.customer = rotated.body.token;
     refreshTokens.customer = rotated.body.refreshToken;

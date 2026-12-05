@@ -7,10 +7,10 @@ work; `work/paystack-completion` is untouched.
 ## Status
 
 - Branch: `main`
-- Latest production smoke: `3587fee` → **95/95** (all green).
-- Gate state: e2e failed only at its first check — the Render free instance had
-  spun down during the 20-minute wait, so the cold start reported
-  `migrationsPending=5`. The e2e now waits for a warm instance before judging.
+- Production smoke: `afc8901` → **95/95** (all green).
+- Production e2e (grace-aware refresh test): `afc8901` → **75/75** (all green).
+- Gate state: committing the test-only e2e fix, then the final coherent
+  deploy + smoke → 20 minutes → e2e on one commit.
 
 ## Fixes in this gate
 
@@ -52,6 +52,11 @@ work; `work/paystack-completion` is untouched.
    ready instance (pending=0) before asserting the rest. The runner also stops
    calling `process.exit()` while libuv is closing handles, which asserted on
    Windows and masked the result.
+8. **Refresh-reuse assertion (harness).** `079a0ad` added a documented 30-second
+   grace window: an immediate replay returns the just-rotated pair so two tabs
+   racing one refresh are not signed out. The e2e still expected instant 401.
+   It now asserts the real contract — immediate replay succeeds, then a replay
+   after the grace window returns 401 `REFRESH_REUSE` and revokes the family.
 
 ## Earlier production runs
 
@@ -68,6 +73,9 @@ work; `work/paystack-completion` is untouched.
 - `3587fee`: **95/95** smoke (all green). E2E then failed its first check only:
   cold-start `migrationsPending=5` after Render spun down during the 20-minute
   wait; the process then asserted in libuv on exit.
+- `afc8901`: **95/95** smoke. E2E reached 11/12 then hit the documented refresh
+  grace window (`079a0ad`); after making the reuse assertion grace-aware,
+  **75/75** e2e passed against the same production.
 
 ## Next
 
