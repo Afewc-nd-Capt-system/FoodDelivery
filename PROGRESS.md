@@ -7,10 +7,14 @@ work; `work/paystack-completion` is untouched.
 ## Status
 
 - Branch: `main`
-- Production smoke: `afc8901` → **95/95** (all green).
-- Production e2e (grace-aware refresh test): `afc8901` → **75/75** (all green).
-- Gate state: committing the test-only e2e fix, then the final coherent
-  deploy + smoke → 20 minutes → e2e on one commit.
+- Verified production smoke: `14d7d10` → **95/95** (all green).
+- Verified production e2e: `14d7d10` → **75/75** (all green), with
+  `E2E_API_URL=https://vibechops.onrender.com/api/v2` and
+  `E2E_ORIGIN=https://vibechops.com`.
+- `/version.json` and `/health` both reported `14d7d10`;
+  `migrationsPending=0`, `emailProvider=resend`, `requireEmailVerification=true`.
+- This commit only updates this note; application code is unchanged from the
+  verified `14d7d10`.
 
 ## Fixes in this gate
 
@@ -76,10 +80,13 @@ work; `work/paystack-completion` is untouched.
 - `afc8901`: **95/95** smoke. E2E reached 11/12 then hit the documented refresh
   grace window (`079a0ad`); after making the reuse assertion grace-aware,
   **75/75** e2e passed against the same production.
+- `14d7d10`: **95/95** smoke and **75/75** e2e on the same deployment. The
+  first e2e attempt after the 20-minute wait aborted at `admin/migrations`
+  (cold start, 45s client timeout); the warm rerun passed every check.
 
 ## Next
 
-Deploy the new `main` commit, confirm `/version.json` and `/health`, run
-`test:smoke`; if green, wait 20 minutes, then run `test:e2e` with
+None — the gate is green. Future changes should follow the same order:
+`test:smoke`, wait 20 minutes for limiter windows, then `test:e2e` with
 `E2E_API_URL=https://vibechops.onrender.com/api/v2` and
 `E2E_ORIGIN=https://vibechops.com`.
