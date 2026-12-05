@@ -273,10 +273,9 @@ export default function HomePage() {
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
   const { user, token, loading } = useAuth();
-  const { location: userLocation, isLocationEnabled, isDetecting, detectionError, detectLocation } = useLocation();
-
+  const { location: userLocation, ready, isLocationEnabled, isDetecting, detectionError, detectLocation } = useLocation();
   const getLocationDisplay = () => {
-    if (userLocation.city && userLocation.state) return `${userLocation.city}, ${userLocation.state}`;
+    if (userLocation.city && userLocation.state && userLocation.state !== userLocation.city) return `${userLocation.city}, ${userLocation.state}`;
     return userLocation.city || 'Select Location';
   };
 
@@ -469,8 +468,8 @@ export default function HomePage() {
             <form onSubmit={handleSearch} data-testid="hero-search">
               <div className="guest-hero-glass guest-hero-search-pill flex gap-2 p-2 rounded-2xl" style={{ backgroundColor: 'white', boxShadow: '0 20px 60px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.08)' }}>
                 <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-3 border-r shrink-0 cursor-pointer hover:bg-gray-50 rounded-xl transition-colors" style={{ borderColor: '#F0EAE0' }} onClick={() => router.push('/restaurants?location=true')}>
-                  <MapPin size={15} style={{ color: isLocationEnabled ? '#16A34A' : '#E8621A' }} />
-                  <span className="text-sm font-semibold whitespace-nowrap" style={{ color: '#1C1C1E' }}>{getLocationDisplay()}</span>
+                  <MapPin size={15} style={{ color: ready && isLocationEnabled ? '#16A34A' : '#E8621A' }} />
+                  <span className="text-sm font-semibold whitespace-nowrap" style={{ color: '#1C1C1E' }}>{ready ? getLocationDisplay() : '\u00A0'}</span>
                 </div>
                 <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search food or restaurants" className="guest-hero-search-input flex-1 text-sm outline-none py-2.5 min-w-0 placeholder:text-gray-400" style={{ color: '#1C1C1E' }} />
                 <button type="submit" className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-sm font-bold transition-all hover:scale-105 active:scale-95 shrink-0" style={{ background: 'linear-gradient(135deg, #E8621A, #C4501A)' }}><Search size={16} /><span className="hidden sm:inline">Search</span></button>

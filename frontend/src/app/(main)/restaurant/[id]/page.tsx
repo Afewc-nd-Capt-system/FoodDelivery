@@ -291,7 +291,7 @@ export default function RestaurantDetailPage() {
   const params = useParams();
   const router = useRouter();
   const { addItem, items, updateQuantity, totalItems, subtotal } = useCart();
-  const { location: userLocation } = useLocation();
+  const { location: userLocation, ready: cityReady } = useLocation();
 
   const id = params.id as string;
 
@@ -526,7 +526,7 @@ export default function RestaurantDetailPage() {
 
       {/* Body */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7">
-        {restaurant.addressCity && userLocation?.city
+        {cityReady && restaurant.addressCity && userLocation?.city
           && restaurant.addressCity.trim().toLowerCase() !== userLocation.city.trim().toLowerCase() && (
           <div
             data-testid="restaurant-service-area-notice"

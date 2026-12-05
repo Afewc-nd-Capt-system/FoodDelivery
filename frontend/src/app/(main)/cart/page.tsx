@@ -12,6 +12,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
+import { useLocation } from '@/context/LocationContext';
 
 const PAYMENT_METHODS = [
   { id: 'paystack', label: 'Paystack', icon: CreditCard, desc: 'Cards, Bank Transfer, USSD', badge: 'Recommended', badgeColor: '#00C3F7' },
@@ -32,6 +33,7 @@ const NIGERIAN_STATES = [
 export default function CartPage() {
   const router = useRouter();
   const { user, register, login, resendVerification, refreshSession } = useAuth();
+  const { location: selectedLocation } = useLocation();
   const { items, updateQuantity, removeItem, clearCart, subtotal } = useCart();
 
   const [promoInput, setPromoInput] = useState('');
@@ -132,6 +134,21 @@ export default function CartPage() {
     // Only react to a profile refresh; editing must not be overwritten.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
+
+  // The delivery address starts in the city the customer selected in the
+  // navbar, so a refresh on /cart keeps that city and the service-area check
+  // compares the same selected city. A saved/filled address always wins.
+  useEffect(() => {
+    if (!selectedLocation.city) return;
+    setAddress((previous) => {
+      if (previous.city.trim()) return previous;
+      return {
+        ...previous,
+        city: selectedLocation.city,
+        state: previous.state || selectedLocation.state || '',
+      };
+    });
+  }, [selectedLocation.city, selectedLocation.state]);
 
   const chooseSavedAddress = (id: string) => {
     setSelectedAddressId(id);
