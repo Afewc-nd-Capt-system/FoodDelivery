@@ -835,6 +835,89 @@ async function measureHeroBackground(page, browser) {
     }
   }
 
+  // ---- Selected city persists across refresh and drives the lists ----
+  if (sessions.customer) {
+    const page = sessions.customer.page;
+    try {
+      await gotoPage(page, BASE + '/restaurants');
+      await page.getByTestId('navbar-city-selector').click();
+      await page.getByTestId('navbar-city-maiduguri').click();
+      await page.waitForTimeout(300);
+      const storedCity = await page.evaluate(() => localStorage.getItem('vibechops_city_v1'));
+
+      const cityRequest = page
+        .waitForRequest(
+          (request) => /\/restaurants\?[^#]*city=Maiduguri/i.test(request.url()),
+          { timeout: 30000 }
+        )
+        .catch(() => null);
+      await gotoPage(page, BASE + '/restaurants');
+      const cityRequestSeen = await cityRequest;
+      await page
+        .waitForFunction(
+          () => /Maiduguri/i.test(document.querySelector('[data-testid="navbar-city-label"]')?.textContent || ''),
+          { timeout: 20000 }
+        )
+        .catch(() => {});
+      const cityLabel = await page.getByTestId('navbar-city-label').innerText().catch(() => '');
+
+      const expectedBody = await (await fetch(`${API_V2}/restaurants?limit=50&city=Maiduguri`, {
+        headers: { Origin: BASE },
+      })).json();
+      const allBody = await (await fetch(`${API_V2}/restaurants?limit=50`, {
+        headers: { Origin: BASE },
+      })).json();
+      const expectedNames = (expectedBody.restaurants || [])
+        .map((restaurant) => String(restaurant.name || '')).filter(Boolean);
+      const expectedSet = new Set(expectedNames);
+      const foreignNames = (allBody.restaurants || [])
+        .map((restaurant) => String(restaurant.name || ''))
+        .filter((name) => name && !expectedSet.has(name));
+
+      await page
+        .waitForFunction(
+          ({ names }) => names.every((name) => document.body.innerText.includes(name))
+            || /No restaurants found|No restaurants available/.test(document.body.innerText),
+          { names: expectedNames },
+          { timeout: 30000 }
+        )
+        .catch(() => {});
+      const listText = await bodyText(page);
+      const leakedNames = foreignNames.filter((name) => listText.includes(name));
+      const showsExpected = expectedNames.length
+        ? expectedNames.every((name) => listText.includes(name))
+        : /No restaurants found/.test(listText);
+
+      check('selected city is saved locally', /Maiduguri/i.test(String(storedCity || '')),
+        storedCity ? 'stored' : 'missing');
+      check('selected city survives a refresh', /Maiduguri/i.test(cityLabel), `label=${cityLabel}`);
+      check('restaurants list is filtered to the selected city',
+        Boolean(cityRequestSeen) && showsExpected && leakedNames.length === 0,
+        `request=${cityRequestSeen ? 'city=Maiduguri' : 'missing'} expected=${expectedNames.length} leaked=${leakedNames.length}`);
+
+      await gotoPage(page, BASE + '/vendors');
+      const vendorLabel = await page.getByTestId('navbar-city-label').innerText({ timeout: 20000 }).catch(() => '');
+      await gotoPage(page, BASE + '/cart');
+      const cartLabel = await page.getByTestId('navbar-city-label').innerText({ timeout: 20000 }).catch(() => '');
+      await page
+        .waitForFunction(
+          () => document.querySelector('[data-testid="cart-address-city"]')
+            || /cart is empty|start shopping/i.test(document.body.innerText),
+          { timeout: 20000 }
+        )
+        .catch(() => {});
+      const cartCityInput = page.getByTestId('cart-address-city');
+      const hasCartAddress = (await cartCityInput.count()) > 0;
+      const cartCity = hasCartAddress ? await cartCityInput.inputValue().catch(() => '') : '';
+      check('selected city survives /vendors and /cart',
+        /Maiduguri/i.test(vendorLabel) && /Maiduguri/i.test(cartLabel)
+          && (!hasCartAddress || /Maiduguri/i.test(cartCity)),
+        `vendors=${vendorLabel} cart=${cartLabel} address=${hasCartAddress ? cartCity : 'no cart items'}`);
+    } catch (error) {
+      check('selected city persists across refresh', false, error.message);
+    }
+  }
+
   // ---- Round 2: synthetic 429 should surface the retry window in the UI ----
   try {
     const { page } = await newPage(browser);

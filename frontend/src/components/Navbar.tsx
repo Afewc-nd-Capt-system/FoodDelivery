@@ -32,8 +32,9 @@ export function Navbar() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const { totalItems, clearCart } = useCart();
   const { user, logout, loading: authLoading } = useAuth();
-  const { 
-    location: userLocation, 
+  const {
+    location: userLocation,
+    ready,
     isDetecting, 
     detectionError, 
     isLocationEnabled, 
@@ -45,7 +46,7 @@ export function Navbar() {
 
   // Get display text for location
   const getLocationDisplay = () => {
-    if (userLocation.city && userLocation.state) {
+    if (userLocation.city && userLocation.state && userLocation.state !== userLocation.city) {
       return `${userLocation.city}, ${userLocation.state}`;
     }
     return userLocation.city || 'Select Location';
@@ -54,14 +55,16 @@ export function Navbar() {
   // Handle location selection
   const handleLocationSelect = async (city: string, state?: string) => {
     if (state) {
-      setLocation({ city, state, country: 'Nigeria' });
+      setLocation({ city, state, country: 'Nigeria', lat: null, lng: null });
     } else {
       // Try to find state for city or use city as both
       const foundState = nigerianStates.find(s => s.toLowerCase() === city.toLowerCase());
-      setLocation({ 
-        city, 
-        state: foundState || city, 
-        country: 'Nigeria' 
+      setLocation({
+        city,
+        state: foundState || '',
+        country: 'Nigeria',
+        lat: null,
+        lng: null,
       });
     }
     setLocationOpen(false);
@@ -159,11 +162,14 @@ export function Navbar() {
             <div className="hidden md:flex relative">
               <button
                 onClick={() => setLocationOpen(!locationOpen)}
+                data-testid="navbar-city-selector"
                 className="flex items-center gap-1.5 text-sm font-medium px-3 py-2 rounded-xl transition-colors hover:bg-orange-50"
                 style={{ color: '#1C1C1E' }}
               >
-                <MapPin size={15} style={{ color: isLocationEnabled ? '#16A34A' : '#E8621A' }} />
-                <span className="max-w-[140px] truncate">{getLocationDisplay()}</span>
+                <MapPin size={15} style={{ color: ready && isLocationEnabled ? '#16A34A' : '#E8621A' }} />
+                <span data-testid="navbar-city-label" className="max-w-[140px] truncate">
+                  {ready ? getLocationDisplay() : '\u00A0'}
+                </span>
                 {isDetecting ? (
                   <Loader2 size={13} className="animate-spin" style={{ color: '#E8621A' }} />
                 ) : (
@@ -233,6 +239,7 @@ export function Navbar() {
                       <button
                         key={city}
                         onClick={() => handleLocationSelect(city)}
+                        data-testid={`navbar-city-${city.toLowerCase().replace(/\s+/g, '-')}`}
                         className="w-full flex items-center gap-2.5 px-4 py-2.5 text-sm transition-colors hover:bg-orange-50"
                         style={{ 
                           color: userLocation.city === city ? '#E8621A' : '#1C1C1E', 
@@ -485,6 +492,7 @@ export function Navbar() {
                   <button
                     key={city}
                     onClick={() => handleLocationSelect(city)}
+                    data-testid={`navbar-mobile-city-${city.toLowerCase().replace(/\s+/g, '-')}`}
                     className="w-full text-left px-4 py-2.5 text-sm transition-colors hover:bg-orange-50 border-b last:border-0"
                     style={{ 
                       color: userLocation.city === city ? '#E8621A' : '#636366', 

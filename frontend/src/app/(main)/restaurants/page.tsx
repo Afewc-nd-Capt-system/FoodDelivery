@@ -5,6 +5,7 @@ import { useState, useMemo, Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal, Star, Clock, X, ChevronDown, MapPin } from 'lucide-react';
 import Image from 'next/image';
+import { useLocation } from '@/context/LocationContext';
 
 function SkeletonCard() {
   return (
@@ -162,6 +163,8 @@ function RestaurantsPageContent() {
   const [quickFilter, setQuickFilter] = useState('All');
   const [restaurants, setRestaurants] = useState<any[]>([]);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const { location: userLocation } = useLocation();
+  const selectedCity = userLocation.city;
 
   useEffect(() => {
     const fetchRestaurants = async () => {
@@ -169,14 +172,11 @@ function RestaurantsPageContent() {
       setFetchError(null)
       try {
         console.log('Fetching restaurants...')
-        const savedLocation = typeof window !== 'undefined'
-          ? JSON.parse(localStorage.getItem('userLocation') || '{}')
-          : {}
 
         let url = `${API_V2}/restaurants?limit=50`
 
-        if (savedLocation?.city) {
-          url += `&city=${encodeURIComponent(savedLocation.city)}`
+        if (selectedCity) {
+          url += `&city=${encodeURIComponent(selectedCity)}`
         }
 
         console.log('URL:', url)
@@ -196,7 +196,7 @@ function RestaurantsPageContent() {
       }
     }
     fetchRestaurants()
-  }, [])
+  }, [selectedCity])
 
   const filtered = useMemo(() => {
     let result = restaurants.filter(r => {

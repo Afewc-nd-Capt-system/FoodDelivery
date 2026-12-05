@@ -5,9 +5,12 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import VendorCard from '@/components/VendorCard';
+import { useLocation } from '@/context/LocationContext';
 
 export default function VendorsPage() {
   const router = useRouter();
+  const { location: userLocation } = useLocation();
+  const selectedCity = userLocation.city;
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [vendors, setVendors] = useState<any[]>([]);
@@ -17,14 +20,10 @@ export default function VendorsPage() {
     const fetchVendors = async () => {
       setLoading(true)
       try {
-        const savedLocation = typeof window !== 'undefined'
-          ? JSON.parse(localStorage.getItem('userLocation') || '{}')
-          : {}
-
         let url = `${API_V2}/vendors?limit=50`
 
-        if (savedLocation?.city) {
-          url += `&city=${encodeURIComponent(savedLocation.city)}`
+        if (selectedCity) {
+          url += `&city=${encodeURIComponent(selectedCity)}`
         }
 
         const res = await fetch(url)
@@ -37,7 +36,7 @@ export default function VendorsPage() {
       }
     }
     fetchVendors()
-  }, [])
+  }, [selectedCity])
 
   const categories = Array.from(new Set(vendors.flatMap((v: any) => v.categories || [])));
 
